@@ -49,6 +49,48 @@ enum PomodoroPhase: Int {
     var isBreak: Bool { self == .shortBreak }
 }
 
+enum PomodoroSoundStyle: Int, CaseIterable {
+    case off   = 0
+    case glass = 1
+    case purr  = 2
+    case pop   = 3
+    case ping  = 4
+    case hero  = 5
+
+    var localizedTitle: String {
+        switch self {
+        case .off:   return L("关闭", "Off", "Выкл.")
+        case .glass: return L("清脆玻璃 (Glass)", "Crisp Glass", "Стекло (Glass)")
+        case .purr:  return L("柔和呼噜 (Purr)", "Soft Purr", "Мурлыканье (Purr)")
+        case .pop:   return L("轻柔水滴 (Pop)", "Gentle Pop", "Капля (Pop)")
+        case .ping:  return L("清透单音 (Ping)", "Clean Ping", "Звон (Ping)")
+        case .hero:  return L("温暖和弦 (Hero)", "Warm Chord (Hero)", "Аккорд (Hero)")
+        }
+    }
+
+    var focusEndSoundName: String? {
+        switch self {
+        case .off:   return nil
+        case .glass: return "Glass"
+        case .purr:  return "Purr"
+        case .pop:   return "Pop"
+        case .ping:  return "Ping"
+        case .hero:  return "Hero"
+        }
+    }
+
+    var breakEndSoundName: String? {
+        switch self {
+        case .off:   return nil
+        case .glass: return "Tink"
+        case .purr:  return "Purr"
+        case .pop:   return "Pop"
+        case .ping:  return "Tink"
+        case .hero:  return "Ping"
+        }
+    }
+}
+
 final class PomodoroSettings {
     static let shared = PomodoroSettings()
     private let d = UserDefaults.standard
@@ -60,6 +102,8 @@ final class PomodoroSettings {
         static let totalCycles  = "KuroCatMod.Pomodoro.TotalCycles"
         static let autoAdvance  = "KuroCatMod.Pomodoro.AutoAdvance"
         static let playSound    = "KuroCatMod.Pomodoro.PlaySound"
+        static let soundStyle   = "KuroCatMod.Pomodoro.SoundStyle"
+        static let soundVolume  = "KuroCatMod.Pomodoro.SoundVolume"
         static let showCatToast = "KuroCatMod.Pomodoro.ShowCatToast"
         static let style        = "KuroCatMod.Pomodoro.CapsuleStyle"
         static let appearance   = "KuroCatMod.Pomodoro.Appearance"
@@ -106,12 +150,29 @@ final class PomodoroSettings {
         set { d.set(newValue, forKey: Keys.autoAdvance) }
     }
 
-    var playSound: Bool {
+    var soundStyle: PomodoroSoundStyle {
         get {
-            if d.object(forKey: Keys.playSound) == nil { return true }
-            return d.bool(forKey: Keys.playSound)
+            if d.object(forKey: Keys.soundStyle) != nil {
+                return PomodoroSoundStyle(rawValue: d.integer(forKey: Keys.soundStyle)) ?? .glass
+            }
+            // Migrate legacy boolean if present
+            if d.object(forKey: Keys.playSound) != nil && !d.bool(forKey: Keys.playSound) {
+                return .off
+            }
+            return .glass
         }
-        set { d.set(newValue, forKey: Keys.playSound) }
+        set {
+            d.set(newValue.rawValue, forKey: Keys.soundStyle)
+            d.set(newValue != .off, forKey: Keys.playSound)
+        }
+    }
+
+    var soundVolume: Int {
+        get {
+            if d.object(forKey: Keys.soundVolume) == nil { return 70 }
+            return min(100, max(0, d.integer(forKey: Keys.soundVolume)))
+        }
+        set { d.set(min(100, max(0, newValue)), forKey: Keys.soundVolume) }
     }
 
     var showCatToast: Bool {
@@ -183,6 +244,7 @@ final class PomodoroMod: KuroMod {
     // Desktop floating capsule & quick settings popover
     private var panel: PomodoroCapsulePanel?
     private var quickPopover: NSPopover?
+    private var activeSound: NSSound?
     private var hiddenByFullscreen: Bool = false
     private var fullScreenOverlay: Bool = false
 
@@ -210,6 +272,11 @@ final class PomodoroMod: KuroMod {
         "\(currentCycle)/\(settings.totalCycles)"
     }
 
+    var activeDockedAboveFrame: NSRect? {
+        guard settings.isOpen, settings.anchorMode == .dockAboveCat, let panel, panel.isVisible else { return nil }
+        return panel.frame
+    }
+
     // MARK: - KuroMod Lifecycle
 
     func attach(context: ModContext) {
@@ -224,6 +291,8 @@ final class PomodoroMod: KuroMod {
     func willTerminate() {
         tickTimer?.invalidate()
         tickTimer = nil
+        activeSound?.stop()
+        activeSound = nil
         quickPopover?.close()
         quickPopover = nil
         panel?.orderOut(nil)
@@ -262,6 +331,12 @@ final class PomodoroMod: KuroMod {
         repositionPanel()
     }
 
+    func handleLanguageChanged() {
+        quickPopover?.close()
+        quickPopover = nil
+        panel?.capsuleView.needsDisplay = true
+    }
+
     // MARK: - Open / Close / Layout
 
     func setOpen(_ open: Bool) {
@@ -272,6 +347,7 @@ final class PomodoroMod: KuroMod {
             quickPopover?.close()
             panel?.orderOut(nil)
         }
+        NotesMod.shared.repositionChipPanel()
         context?.refreshSettingsUI()
     }
 
@@ -332,6 +408,7 @@ final class PomodoroMod: KuroMod {
                 }
                 let clamped = ModWindowBehavior.clampFrameToVisibleScreen(NSRect(origin: CGPoint(x: x, y: y), size: size))
                 panel.setFrame(clamped, display: true)
+                NotesMod.shared.repositionChipPanel()
                 return
             }
             fallthrough
@@ -492,7 +569,9 @@ final class PomodoroMod: KuroMod {
         phaseTotalSeconds = settings.breakMinutes * 60
         remainingSeconds = phaseTotalSeconds
         if triggerAlerts {
-            playAlertSound(named: "Glass")
+            if let name = settings.soundStyle.focusEndSoundName {
+                playAlertSound(named: name)
+            }
             if settings.showCatToast {
                 context?.showCatToast(L(
                     "🍅 专注完成！休息 \(settings.breakMinutes) 分钟 (\(cycleText))",
@@ -519,7 +598,9 @@ final class PomodoroMod: KuroMod {
         phaseTotalSeconds = settings.focusMinutes * 60
         remainingSeconds = phaseTotalSeconds
         if triggerAlerts {
-            playAlertSound(named: "Tink")
+            if let name = settings.soundStyle.breakEndSoundName {
+                playAlertSound(named: name)
+            }
             if settings.showCatToast {
                 context?.showCatToast(L(
                     "🔥 休息结束，开始第 \(cycleText) 轮专注",
@@ -549,9 +630,13 @@ final class PomodoroMod: KuroMod {
         tickTimer?.invalidate()
         tickTimer = nil
         if triggerAlerts {
-            playAlertSound(named: "Glass")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.playAlertSound(named: "Tink")
+            if let first = settings.soundStyle.focusEndSoundName {
+                playAlertSound(named: first)
+            }
+            if let second = settings.soundStyle.breakEndSoundName {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    self?.playAlertSound(named: second)
+                }
             }
             if settings.showCatToast {
                 context?.showCatToast(L(
@@ -564,9 +649,18 @@ final class PomodoroMod: KuroMod {
         refreshCapsule()
     }
 
+    func previewAlertSound() {
+        guard let name = settings.soundStyle.focusEndSoundName else { return }
+        playAlertSound(named: name)
+    }
+
     private func playAlertSound(named name: String) {
-        guard settings.playSound else { return }
-        NSSound(named: NSSound.Name(name))?.play()
+        guard settings.soundStyle != .off, settings.soundVolume > 0 else { return }
+        guard let sound = NSSound(named: NSSound.Name(name))?.copy() as? NSSound else { return }
+        sound.volume = Float(settings.soundVolume) / 100.0
+        activeSound?.stop()
+        activeSound = sound
+        sound.play()
     }
 
     private func refreshCapsule() {
@@ -686,7 +780,7 @@ final class PomodoroMod: KuroMod {
         y += 20
 
         let rowH: CGFloat = 41
-        let rows = 10
+        let rows = 12
         let cardH = CGFloat(rows) * rowH + 6
         let card = ModCardView(frame: NSRect(x: padX, y: y, width: cardW, height: cardH))
 
@@ -835,19 +929,77 @@ final class PomodoroMod: KuroMod {
         })
         ModSettingsRowBuilder.addDivider(to: card, yPos: r7 + rowH, cardW: cardW)
 
-        // Row 8: Sound & Cat Toast
+        // Row 8: Cat Toast Alert (independent toggle)
         let r8 = r0 + rowH * 8
-        card.addSubview(ModSettingsRowBuilder.makeLabel(L("到点声音 + 小猫气泡提醒", "Chime & Cat Toast Alert", "Звук и уведомление котика"), yPos: r8, width: 280))
-        card.addSubview(ModSettingsRowBuilder.makeSwitch(settings.playSound || settings.showCatToast, yPos: r8, rowH: rowH, cardW: cardW) { [weak self] on in
-            self?.settings.playSound = on
+        card.addSubview(ModSettingsRowBuilder.makeLabel(
+            L("到点小猫气泡提醒", "Cat Head Toast Alert", "Уведомление над котиком"),
+            yPos: r8, width: 320
+        ))
+        card.addSubview(ModSettingsRowBuilder.makeSwitch(settings.showCatToast, yPos: r8, rowH: rowH, cardW: cardW) { [weak self] on in
             self?.settings.showCatToast = on
         })
         ModSettingsRowBuilder.addDivider(to: card, yPos: r8 + rowH, cardW: cardW)
 
-        // Row 9: All Desktops / Spaces
+        // Row 9: Sound Style + Preview button (independent setting)
         let r9 = r0 + rowH * 9
-        card.addSubview(ModSettingsRowBuilder.makeLabel(L("像小猫一样显示在所有桌面", "Show on All Desktops (Spaces)", "Показывать на всех рабочих столах"), yPos: r9, width: 320))
-        card.addSubview(ModSettingsRowBuilder.makeSwitch(settings.allSpaces, yPos: r9, rowH: rowH, cardW: cardW) { [weak self] on in
+        let soundEnabled = settings.soundStyle != .off
+        card.addSubview(ModSettingsRowBuilder.makeLabel(L("到点提示音", "Alert Sound", "Звук таймера"), yPos: r9, width: 120))
+
+        let previewBtn = ModPillButton(
+            title: L("试听", "Test", "Тест"),
+            frame: NSRect(x: cardW - 16 - 56, y: r9 + 8, width: 56, height: 24),
+            fontSize: 11.5
+        ) { [weak self] in
+            self?.previewAlertSound()
+        }
+        previewBtn.isEnabled = soundEnabled
+        card.addSubview(previewBtn)
+
+        let volLabel = NSTextField(labelWithString: "\(settings.soundVolume)%")
+        let volSlider = NSSlider(value: Double(settings.soundVolume), minValue: 0, maxValue: 100, target: nil, action: nil)
+
+        let soundPopup = NSPopUpButton(frame: NSRect(x: 152, y: r9 + 8, width: cardW - 152 - 16 - 56 - 8, height: 24), pullsDown: false)
+        soundPopup.addItems(withTitles: PomodoroSoundStyle.allCases.map { $0.localizedTitle })
+        soundPopup.selectItem(at: settings.soundStyle.rawValue)
+        soundPopup.setModAction { [weak self] sender in
+            guard let p = sender as? NSPopUpButton, let style = PomodoroSoundStyle(rawValue: p.indexOfSelectedItem) else { return }
+            self?.settings.soundStyle = style
+            let enabled = (style != .off)
+            previewBtn.isEnabled = enabled
+            volSlider.isEnabled = enabled
+            if enabled { self?.previewAlertSound() }
+        }
+        card.addSubview(soundPopup)
+        ModSettingsRowBuilder.addDivider(to: card, yPos: r9 + rowH, cardW: cardW)
+
+        // Row 10: Alert Volume slider (0-100%, previews on mouse up)
+        let r10 = r0 + rowH * 10
+        card.addSubview(ModSettingsRowBuilder.makeLabel(L("提示音量", "Alert Volume", "Громкость звука"), yPos: r10, width: 120))
+        volLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        volLabel.textColor = ModUITheme.secondaryInk
+        volLabel.alignment = .right
+        volLabel.frame = NSRect(x: cardW - 16 - 42, y: r10 + 12, width: 42, height: 17)
+        card.addSubview(volLabel)
+
+        volSlider.frame = NSRect(x: 152, y: r10 + 10, width: cardW - 152 - 66, height: 20)
+        volSlider.isEnabled = soundEnabled
+        volSlider.isContinuous = true
+        volSlider.setModAction { [weak self] sender in
+            guard let sl = sender as? NSSlider else { return }
+            let vol = Int(sl.doubleValue.rounded())
+            self?.settings.soundVolume = vol
+            volLabel.stringValue = "\(vol)%"
+            if NSApp.currentEvent?.type == .leftMouseUp {
+                self?.previewAlertSound()
+            }
+        }
+        card.addSubview(volSlider)
+        ModSettingsRowBuilder.addDivider(to: card, yPos: r10 + rowH, cardW: cardW)
+
+        // Row 11: All Desktops / Spaces
+        let r11 = r0 + rowH * 11
+        card.addSubview(ModSettingsRowBuilder.makeLabel(L("像小猫一样显示在所有桌面", "Show on All Desktops (Spaces)", "Показывать на всех рабочих столах"), yPos: r11, width: 320))
+        card.addSubview(ModSettingsRowBuilder.makeSwitch(settings.allSpaces, yPos: r11, rowH: rowH, cardW: cardW) { [weak self] on in
             self?.settings.allSpaces = on
             self?.applyPanelAppearanceAndSize()
         })

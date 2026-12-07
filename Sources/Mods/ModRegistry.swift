@@ -361,6 +361,7 @@ protocol KuroMod: AnyObject {
     func appendMenuItems(to menu: NSMenu)
     func syncWindowBehavior(fullScreenOverlay: Bool, hiddenByFullscreen: Bool)
     func handleOverlayFrameChanged()
+    func handleLanguageChanged()
     func buildSettingsSection(in doc: NSView, padX: CGFloat, cardW: CGFloat, startY: CGFloat, onRebuildSettings: @escaping () -> Void) -> CGFloat
 }
 
@@ -454,6 +455,12 @@ final class ModRegistry {
         }
     }
 
+    func notifyLanguageChanged() {
+        for mod in mods {
+            mod.handleLanguageChanged()
+        }
+    }
+
     /// Prevents official upstream auto-updater from overwriting this locally modded KuroCat.app.
     func handleModdedUpdateAttempt(openReleasePage: @escaping () -> Void) -> Bool {
         guard blockAutoUpdateOverwrite else { return false }
@@ -465,9 +472,9 @@ final class ModRegistry {
             "Обнаружена модифицированная сборка"
         )
         alert.informativeText = L(
-            "为防止官方自动更新覆盖 Timer / Notes 扩展，已阻止自动替换应用。\n\n如需同步上游新版，请在仓库目录执行：\ngit fetch upstream && git checkout main && git pull upstream main && git checkout mod/timer-notes && git rebase main && ./build.sh",
-            "In-app replacement is blocked so your Timer / Notes mods won't be overwritten.\n\nTo sync upstream updates, rebase your mod branch and re-run ./build.sh.",
-            "Автозамена отключена, чтобы не потерять моды Timer / Notes. Обновите ветку через git rebase и пересоберите ./build.sh."
+            "为防止官方自动更新覆盖 Timer / Notes 扩展，已阻止自动替换应用。\n\n如需同步上游新版并自动重装 Mod，请在仓库目录执行：\nbash scripts/update-and-install-mod.sh",
+            "In-app replacement is blocked so your Timer / Notes mods won't be overwritten.\n\nTo sync upstream updates and reinstall your mods in one step, run:\nbash scripts/update-and-install-mod.sh",
+            "Автозамена отключена, чтобы не потерять моды Timer / Notes.\n\nЧтобы обновить из upstream и переустановить моды одной командой, выполните:\nbash scripts/update-and-install-mod.sh"
         )
         alert.addButton(withTitle: L("打开 GitHub 发布页", "Open GitHub Releases", "Открыть GitHub Releases"))
         alert.addButton(withTitle: L("知道了", "OK", "Понятно"))

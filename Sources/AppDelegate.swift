@@ -1201,6 +1201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 _ = self?.setAutoStartEnabled(on)
             }
             ctrl.onLanguageChanged = { [weak self] in
+                ModRegistry.shared.notifyLanguageChanged()
                 self?.wakeToActive(immediateRedraw: true)
             }
             releaseOnClose(ctrl.window) { [weak self] in self?.settingsWindow = nil }
