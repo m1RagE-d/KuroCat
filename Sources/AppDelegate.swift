@@ -192,6 +192,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startRenderLoop()
         startWindowWatchdog()
         startHourlyAnnouncement()
+        ModRegistry.shared.attach(
+            overlayWindow: overlayWindow,
+            showCatToast: { [weak self] text in
+                self?.overlayWindow.catView.showToast(text: text)
+                self?.wakeToActive(immediateRedraw: true)
+            },
+            openModsSettings: { [weak self] in
+                self?.presentSettingsWindow(initialTab: 3)
+            },
+            refreshSettingsUI: { [weak self] in
+                self?.settingsWindow?.refresh()
+            }
+        )
 
         // Show one-time What's New changelog after an update to a new version
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -219,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nowPlaying.stop()
         // Quitting during launch because a newer copy is running: leave its stats alone.
         if isHandingOverToNewerCopy { return }
+        ModRegistry.shared.willTerminate()
         renderTimer?.invalidate()
         renderTimer = nil
         renderCadence = .paused
@@ -370,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if hiddenByFullscreen {
                 hiddenByFullscreen = false
                 overlayWindow.alphaValue = 1.0
+                ModRegistry.shared.setHiddenByFullscreen(false)
                 lastFrameTime = now
                 overlayWindow.catView.needsDisplay = true
             }
@@ -391,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if fs != self.hiddenByFullscreen {
                     self.hiddenByFullscreen = fs
                     self.overlayWindow.alphaValue = fs ? 0.0 : 1.0
+                    ModRegistry.shared.setHiddenByFullscreen(fs)
                     if fs {
                         KeySoundEngine.shared.silencePurr()
                         self.overlayWindow.ignoresMouseEvents = true
@@ -919,6 +935,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         levelKbItem.state = settings.levelKeyboard ? .on : .off
         menu.addItem(levelKbItem)
 
+        ModRegistry.shared.appendMenuItems(to: menu)
+
         let settingsItem = NSMenuItem(title: tr("⚙️ 设置…", "⚙️ Settings…", "⚙️ Настройки…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -1115,6 +1133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettingsWindow() {
+        presentSettingsWindow(initialTab: nil)
+    }
+
+    private func presentSettingsWindow(initialTab: Int?) {
         if settingsWindow == nil {
             let ctrl = SettingsWindowController()
             ctrl.onSettingsChanged = { [weak self] in
@@ -1156,6 +1178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.settingsWindow?.syncWindowLevel()
                 self?.skinManagerWindow?.syncWindowLevel()
                 self?.updatePromptController?.syncWindowLevel()
+                ModRegistry.shared.syncWindowBehavior()
                 self?.syncWindowTopmost()
             }
             ctrl.onApplyOBSMode = { [weak self] in
@@ -1167,6 +1190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if !CatSettings.shared.autoHideFullscreen && self.hiddenByFullscreen {
                     self.hiddenByFullscreen = false
                     self.overlayWindow.alphaValue = 1.0
+                    ModRegistry.shared.setHiddenByFullscreen(false)
                     self.wakeToActive(immediateRedraw: true)
                 }
             }
@@ -1182,7 +1206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             releaseOnClose(ctrl.window) { [weak self] in self?.settingsWindow = nil }
             settingsWindow = ctrl
         }
-        settingsWindow?.present()
+        settingsWindow?.present(initialTab: initialTab)
     }
 
     private func releaseOnClose(_ window: NSWindow?, clear: @escaping () -> Void) {
@@ -1284,6 +1308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dressingRoom?.syncWindowLevel()
         settingsWindow?.syncWindowLevel()
         updatePromptController?.syncWindowLevel()
+        ModRegistry.shared.syncWindowBehavior()
         syncWindowTopmost()
     }
 
@@ -1316,6 +1341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if obsBg { return }
         if s.fullScreenOverlay {
             overlayWindow.orderFrontRegardless()
+            ModRegistry.shared.syncWindowBehavior(fullScreenOverlay: true)
         }
     }
 
@@ -2302,6 +2328,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func performInAppUpdate() {
         guard !isUpdating else { return }
+        if ModRegistry.shared.handleModdedUpdateAttempt(openReleasePage: { [weak self] in self?.openUpdatePage() }) {
+            return
+        }
         guard let expectedSHA = availableAssetSHA256, Self.isLowerHex64(expectedSHA),
               let githubURL = availableAssetGitHubURL else {
             // No GitHub-published checksum for this release: never install unverified bytes.

@@ -102,6 +102,9 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/AppDelegate.swift"
     "$ROOT/Sources/main.swift"
 )
+for mod_src in "$ROOT"/Sources/Mods/*.swift; do
+    [ -f "$mod_src" ] && SWIFT_SOURCES+=("$mod_src")
+done
 
 COMMON_FLAGS=(
     -swift-version 5
@@ -119,12 +122,14 @@ COMMON_FLAGS=(
 
 TMP_BIN_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_BIN_DIR"' EXIT
+MODULE_CACHE_DIR="$TMP_BIN_DIR/module-cache"
+mkdir -p "$MODULE_CACHE_DIR"
 
 echo "==> Compiling arm64 slice (macOS 11.0+)..."
-swiftc "${COMMON_FLAGS[@]}" -target arm64-apple-macos11.0 "${SWIFT_SOURCES[@]}" -o "$TMP_BIN_DIR/${APP_NAME}_arm64"
+swiftc "${COMMON_FLAGS[@]}" -module-cache-path "$MODULE_CACHE_DIR" -target arm64-apple-macos11.0 "${SWIFT_SOURCES[@]}" -o "$TMP_BIN_DIR/${APP_NAME}_arm64"
 
 echo "==> Compiling x86_64 (Intel) slice (macOS 11.0+)..."
-swiftc "${COMMON_FLAGS[@]}" -target x86_64-apple-macos11.0 "${SWIFT_SOURCES[@]}" -o "$TMP_BIN_DIR/${APP_NAME}_x86_64"
+swiftc "${COMMON_FLAGS[@]}" -module-cache-path "$MODULE_CACHE_DIR" -target x86_64-apple-macos11.0 "${SWIFT_SOURCES[@]}" -o "$TMP_BIN_DIR/${APP_NAME}_x86_64"
 
 echo "==> Creating Universal binary (arm64 + x86_64)..."
 lipo -create "$TMP_BIN_DIR/${APP_NAME}_arm64" "$TMP_BIN_DIR/${APP_NAME}_x86_64" -output "$MACOS_DIR/$APP_NAME"
@@ -137,20 +142,22 @@ lipo -info "$MACOS_DIR/$APP_NAME"
 MRA_SRC="$ROOT/third_party/mediaremote-adapter"
 MRA_BUILD="$TMP_BIN_DIR/mediaremote-adapter"
 FRAMEWORKS_DIR="$CONTENTS/Frameworks"
+HAS_MRA=0
 if ! command -v cmake >/dev/null 2>&1; then
-    echo "[ERROR] cmake is required to build the Now Playing adapter (brew install cmake)." >&2
-    exit 1
+    echo "==> WARNING: cmake not found — skipping optional MediaRemoteAdapter (brew install cmake for full Now Playing support)." >&2
+else
+    echo "==> Building MediaRemoteAdapter (universal, macOS 11.0+)..."
+    cmake -S "$MRA_SRC" -B "$MRA_BUILD" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
+    cmake --build "$MRA_BUILD" -j 4 >/dev/null
+    rm -rf "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
+    mkdir -p "$FRAMEWORKS_DIR"
+    cp -R "$MRA_BUILD/MediaRemoteAdapter.framework" "$FRAMEWORKS_DIR/"
+    cp "$MRA_BUILD/MediaRemoteAdapterTestClient" "$MACOS_DIR/"
+    cp "$MRA_SRC/bin/mediaremote-adapter.pl" "$RES_DIR/"
+    cp "$MRA_SRC/LICENSE" "$RES_DIR/mediaremote-adapter-LICENSE.txt"  # BSD-3: notice ships with the binaries
+    HAS_MRA=1
 fi
-echo "==> Building MediaRemoteAdapter (universal, macOS 11.0+)..."
-cmake -S "$MRA_SRC" -B "$MRA_BUILD" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
-cmake --build "$MRA_BUILD" -j 4 >/dev/null
-rm -rf "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
-mkdir -p "$FRAMEWORKS_DIR"
-cp -R "$MRA_BUILD/MediaRemoteAdapter.framework" "$FRAMEWORKS_DIR/"
-cp "$MRA_BUILD/MediaRemoteAdapterTestClient" "$MACOS_DIR/"
-cp "$MRA_SRC/bin/mediaremote-adapter.pl" "$RES_DIR/"
-cp "$MRA_SRC/LICENSE" "$RES_DIR/mediaremote-adapter-LICENSE.txt"  # BSD-3: notice ships with the binaries
 
 # Keep a consistent signing identity across builds so macOS can match privacy grants.
 # Switching identities can require granting Input Monitoring again. Order of preference:
@@ -176,9 +183,11 @@ fi
 # `--identifier` would stamp com.chanke.kurocat onto the nested framework too.)
 sign_bundle() {
     local identity="$1"
-    codesign --force --sign "$identity" "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
-    codesign --force --sign "$identity" --identifier "com.chanke.kurocat.mediaremote-testclient" \
-        "$MACOS_DIR/MediaRemoteAdapterTestClient"
+    if [ "$HAS_MRA" = "1" ]; then
+        codesign --force --sign "$identity" "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
+        codesign --force --sign "$identity" --identifier "com.chanke.kurocat.mediaremote-testclient" \
+            "$MACOS_DIR/MediaRemoteAdapterTestClient"
+    fi
     codesign --force --sign "$identity" --identifier "com.chanke.kurocat" "$APP_BUNDLE"
 }
 

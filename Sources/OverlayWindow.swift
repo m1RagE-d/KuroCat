@@ -1658,7 +1658,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
-    func present() {
+    func present(initialTab: Int? = nil) {
+        if let initialTab { activeTab = initialTab }
         syncWindowLevel()
         rebuildUI()
         NSApp.activate(ignoringOtherApps: true)
@@ -1723,12 +1724,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         )
         root.addSubview(verPill)
 
-        // MARK: 3-Tab Minimal Segmented Switcher (no emoji)
+        // MARK: 4-Tab Minimal Segmented Switcher (no emoji)
         let tabBar = KuroTabBarView(frame: NSRect(x: padX, y: 62, width: cardW, height: 32))
         tabBar.titles = [
             tr("外观", "Appearance", "Внешний вид"),
             tr("互动", "Interaction", "Взаимодействие"),
-            tr("系统", "System", "Система")
+            tr("系统", "System", "Система"),
+            tr("扩展", "Mods", "Моды")
         ]
         tabBar.selectedIndex = activeTab
         tabBar.onSelect = { [weak self] idx in
@@ -2109,7 +2111,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 pVolVal.frame = NSRect(x: 416, y: pVolRow + 11, width: 48, height: 18)
                 card.addSubview(pVolVal); purrValLabel = pVolVal
             }
-        } else {
+        } else if activeTab == 2 {
             addCard(rows: 9) { card, rh in
                 card.addSubview(makeLabel(tr("全屏应用上方置顶显示", "Always On Top Over Fullscreen", "Поверх полноэкранных приложений"), yPos: 3, width: 360))
                 let fsSw = makeSwitch(s.fullScreenOverlay, action: #selector(onToggleFullscreenOverlay), yPos: 3)
@@ -2173,6 +2175,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 lgSeg.selectedSegment = AppLanguage.allCases.firstIndex(of: s.appLanguage) ?? 0
                 lgSeg.frame = NSRect(x: cardW - 16 - 230, y: r8 + 8, width: 230, height: 24)
                 card.addSubview(lgSeg); langSeg = lgSeg
+            }
+        } else if activeTab == 3 {
+            y = ModRegistry.shared.buildSettingsTab(in: doc, padX: padX, cardW: cardW, startY: y) { [weak self] in
+                self?.rebuildUI()
             }
         }
 
