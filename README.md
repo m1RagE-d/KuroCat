@@ -1,3 +1,10 @@
+> [!NOTE]
+> **🧩 Mod Edition (macOS — Pomodoro Timer + Multi-Notes & To-Do)**
+> This fork extends [chanke17/KuroCat](https://github.com/chanke17/KuroCat) with lightweight, isolated desktop mods in [`Sources/Mods/`](Sources/Mods/) (keeping `main` clean for upstream sync):
+> - **🍅 Pomodoro Timer**: floating desktop capsule (3 styles, dock above/below cat or free float), customizable focus/break duration & cycles, independent cat-toast + chime sound/volume controls.
+> - **📝 Multi-Notes & To-Do**: cross-desktop (All Spaces) floating window with quick-toggle desktop chip, multiple switchable note pages (`Note 1 / 2 / 3 ...`), To-Do checklist, Tab/Split layouts, and live EN/ZH/RU switching.
+> - **⚡ One-click upstream sync & install**: `bash scripts/update-and-install-mod.sh` — see **[MOD_README.md](MOD_README.md)** for full details.
+
 <p align="center">
   <img src="assets/readme/hero.svg" width="100%" alt="KuroCat — a tiny native black cat that types, mouses and games right along with you. macOS, Windows, Linux / UOS.">
 </p>

@@ -1,3 +1,10 @@
+> [!NOTE]
+> **🧩 扩展 Mod 版（macOS — 番茄钟 Timer + 多便签 & 待办 Notes）**
+> 本仓库基于 [chanke17/KuroCat](https://github.com/chanke17/KuroCat) 构建，所有新增功能隔离在 [`Sources/Mods/`](Sources/Mods/)（`main` 分支保持纯净同步官方）：
+> - **🍅 番茄钟（Pomodoro Timer）**：极简桌面悬浮胶囊（3 种样式、吸附小猫上/下方或自由拖动）、自定义专注/休息时长与循环轮次、独立小猫气泡与多音色/音量提醒。
+> - **📝 多便签 & 待办（Notes & To-Do）**：桌面快捷小胶囊一点展开/再点收起、跨所有桌面常驻、支持 `便签 1 / 2 / 3 ...` 多页切换与改名、标签/上下分栏布局与中英俄实时热切换。
+> - **⚡ 一键同步官方更新并重装 Mod**：`bash scripts/update-and-install-mod.sh` — 完整说明见 **[MOD_README.md](MOD_README.md)**。
+
 <p align="center">
   <img src="assets/readme/hero-zh.svg" width="100%" alt="KuroCat：一只陪你打字、玩鼠标、打游戏的原生小黑猫。支持 macOS、Windows、Linux / 统信 UOS。">
 </p>
